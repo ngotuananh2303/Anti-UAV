@@ -16,7 +16,7 @@ from tools.analysis_tools.robustness_eval import get_results
 from mmdet import datasets
 from mmdet.apis import multi_gpu_test, set_random_seed, single_gpu_test
 from mmdet.core import eval_map
-from mmdet.datasets import build_dataloader, build_dataset
+from mmdet.datasets import build_dataloader, build_dataset, replace_ImageToTensor
 from mmdet.models import build_detector
 
 
@@ -260,6 +260,13 @@ def main():
                 continue
 
             test_data_cfg = copy.deepcopy(cfg.data.test)
+
+            samples_per_gpu = test_data_cfg.pop('samples_per_gpu', 1)
+            if samples_per_gpu > 1:
+                # Replace 'ImageToTensor' to 'DefaultFormatBundle'
+                test_data_cfg['pipeline'] = replace_ImageToTensor(
+                    test_data_cfg['pipeline'])
+
             # assign corruption and severity
             if corruption_severity > 0:
                 corruption_trans = dict(
@@ -274,12 +281,10 @@ def main():
             print(f'\nTesting {corruption} at severity {corruption_severity}')
 
             # build the dataloader
-            # TODO: support multiple images per gpu
-            #       (only minor changes are needed)
             dataset = build_dataset(test_data_cfg)
             data_loader = build_dataloader(
                 dataset,
-                samples_per_gpu=1,
+                samples_per_gpu=samples_per_gpu,
                 workers_per_gpu=args.workers,
                 dist=distributed,
                 shuffle=False)
