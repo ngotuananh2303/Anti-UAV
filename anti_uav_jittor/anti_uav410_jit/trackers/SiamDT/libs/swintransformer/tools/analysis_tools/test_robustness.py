@@ -266,9 +266,12 @@ def main():
                     type='Corrupt',
                     corruption=corruption,
                     severity=corruption_severity)
-                # TODO: hard coded "1", we assume that the first step is
-                # loading images, which needs to be fixed in the future
-                test_data_cfg['pipeline'].insert(1, corruption_trans)
+                insert_idx = 1
+                for idx, step in enumerate(test_data_cfg['pipeline']):
+                    if step.get('type') == 'LoadImageFromFile':
+                        insert_idx = idx + 1
+                        break
+                test_data_cfg['pipeline'].insert(insert_idx, corruption_trans)
 
             # print info
             print(f'\nTesting {corruption} at severity {corruption_severity}')
