@@ -537,8 +537,9 @@ class FCOSHead(AnchorFreeHead):
 
         areas = (gt_bboxes[:, 2] - gt_bboxes[:, 0]) * (
             gt_bboxes[:, 3] - gt_bboxes[:, 1])
-        # TODO: figure out why these two are different
-        # areas = areas[None].expand(num_points, num_gts)
+        # we need to produce a copy of areas because it will be modified
+        # in-place later. areas[None].expand(...) would share memory,
+        # causing modifications to one row to affect all rows.
         areas = areas[None].repeat(num_points, 1)
         regress_ranges = regress_ranges[:, None, :].expand(
             num_points, num_gts, 2)
