@@ -4,6 +4,7 @@ import logging
 import os
 import sys
 from contextlib import contextmanager
+from multiprocessing.pool import ThreadPool
 from pathlib import Path
 from typing import Dict
 
@@ -16,7 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.append(str(ROOT))  # add ROOT to PATH
 
 from utils.dataloaders import LoadImagesAndLabels, img2label_paths
-from utils.general import LOGGER, check_dataset, check_file
+from utils.general import LOGGER, NUM_THREADS, check_dataset, check_file
 
 try:
     import wandb
@@ -412,7 +413,6 @@ class WandbLogger():
         returns:
         dataset artifact to be logged or used
         """
-        # TODO: Explore multiprocessing to slpit this loop parallely| This is essential for speeding up the the logging
         artifact = wandb.Artifact(name=name, type="dataset")
         img_files = tqdm([dataset.path]) if isinstance(dataset.path, str) and Path(dataset.path).is_dir() else None
         img_files = tqdm(dataset.im_files) if not img_files else img_files
@@ -428,7 +428,9 @@ class WandbLogger():
                                   label_file.name) if label_file.exists() else None
         table = wandb.Table(columns=["id", "train_image", "Classes", "name"])
         class_set = wandb.Classes([{'id': id, 'name': name} for id, name in class_to_id.items()])
-        for si, (img, labels, paths, shapes) in enumerate(tqdm(dataset)):
+
+        def process_dataset_item(index):
+            img, labels, paths, shapes = dataset[index]
             box_data, img_classes = [], {}
             for cls, *xywh in labels[:, 1:].tolist():
                 cls = int(cls)
@@ -441,8 +443,11 @@ class WandbLogger():
                     "box_caption": "%s" % (class_to_id[cls])})
                 img_classes[cls] = class_to_id[cls]
             boxes = {"ground_truth": {"box_data": box_data, "class_labels": class_to_id}}  # inference-space
-            table.add_data(si, wandb.Image(paths, classes=class_set, boxes=boxes), list(img_classes.values()),
-                           Path(paths).name)
+            return index, wandb.Image(paths, classes=class_set, boxes=boxes), list(img_classes.values()), Path(paths).name
+
+        with ThreadPool(NUM_THREADS) as pool:
+            for data in tqdm(pool.imap(process_dataset_item, range(len(dataset))), total=len(dataset)):
+                table.add_data(*data)
         artifact.add(table, name)
         return artifact
 
