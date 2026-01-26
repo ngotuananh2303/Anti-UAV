@@ -172,12 +172,10 @@ class PointRendRoIHead(StandardRoIHead):
                     segm_results.append(
                         [[] for _ in range(self.mask_head.num_classes)])
                 else:
-                    x_i = [xx[[i]] for xx in x]
                     mask_rois_i = mask_rois[i]
-                    mask_rois_i[:, 0] = 0  # TODO: remove this hack
                     mask_pred_i = self._mask_point_forward_test(
-                        x_i, mask_rois_i, det_labels[i], mask_preds[i],
-                        [img_metas])
+                        x, mask_rois_i, det_labels[i], mask_preds[i],
+                        img_metas)
                     segm_result = self.mask_head.get_seg_masks(
                         mask_pred_i, _bboxes[i], det_labels[i], self.test_cfg,
                         ori_shapes[i], scale_factors[i], rescale)
