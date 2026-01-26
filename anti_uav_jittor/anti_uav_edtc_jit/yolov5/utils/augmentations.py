@@ -3,6 +3,7 @@
 Image augmentation functions
 """
 
+import functools
 import math
 import random
 
@@ -302,6 +303,48 @@ def box_candidates(box1, box2, wh_thr=2, ar_thr=100, area_thr=0.1, eps=1e-16):  
     return (w2 > wh_thr) & (h2 > wh_thr) & (w2 * h2 / (w1 * h1 + eps) > area_thr) & (ar < ar_thr)  # candidates
 
 
+def get_aug_params(value, min_val, max_val):
+    return (value / 30) * (max_val - min_val) + min_val
+
+
+@functools.lru_cache(maxsize=None)
+def get_augment_list(magnitude=10):
+    import albumentations as A
+    return [
+        A.AutoContrast(p=1),
+        A.Equalize(p=1),
+        A.InvertImg(p=1),
+        A.Rotate(limit=int(get_aug_params(magnitude, 0, 30)), p=1),
+        A.Posterize(num_bits=int(get_aug_params(magnitude, 7, 4)), p=1),
+        A.Solarize(threshold=int(get_aug_params(magnitude, 256, 0)), p=1),
+        A.ColorJitter(brightness=0, contrast=0, saturation=get_aug_params(magnitude, 0, 0.9), hue=0, p=1),
+        A.RandomBrightnessContrast(brightness_limit=0, contrast_limit=get_aug_params(magnitude, 0, 0.9), p=1),
+        A.RandomBrightnessContrast(brightness_limit=get_aug_params(magnitude, 0, 0.9), contrast_limit=0, p=1),
+        A.Sharpen(alpha=(0.1, get_aug_params(magnitude, 0.1, 1.0)), lightness=(0.5, 1.0), p=1),
+        A.Affine(shear=int(get_aug_params(magnitude, 0, 30)), p=1),
+        A.Affine(translate_percent=get_aug_params(magnitude, 0, 0.45), p=1),
+    ]
+
+
+def augmix_ops(img, width=3, depth=-1, alpha=1.):
+    import albumentations as A
+    ws = np.float32(np.random.dirichlet([alpha] * width))
+    m = np.float32(np.random.beta(alpha, alpha))
+    mix = np.zeros_like(img, dtype=np.float32)
+    transforms = get_augment_list(30)  # Use max magnitude for AugMix
+
+    for i in range(width):
+        image_aug = img.copy()
+        d = depth if depth > 0 else np.random.randint(1, 4)
+        for _ in range(d):
+            op = np.random.choice(transforms)
+            image_aug = op(image=image_aug)['image']
+        mix += ws[i] * image_aug.astype(np.float32)
+
+    mixed = (1 - m) * img.astype(np.float32) + m * mix
+    return np.clip(mixed, 0, 255).astype(np.uint8)
+
+
 def classify_albumentations(
         augment=True,
         size=224,
@@ -319,11 +362,49 @@ def classify_albumentations(
         import albumentations as A
         from albumentations.pytorch import ToTensorV2
         check_version(A.__version__, '1.0.3', hard=True)  # version requirement
+
         if augment:  # Resize and crop
             T = [A.RandomResizedCrop(height=size, width=size, scale=scale, ratio=ratio)]
             if auto_aug:
-                # TODO: implement AugMix, AutoAug & RandAug in albumentation
-                LOGGER.info(f'{prefix}auto augmentations are currently not supported')
+                if auto_aug == 'randaugment' or auto_aug is True:
+                    LOGGER.info(f'{prefix}RandAugment(n=2, m=9)')
+                    T += [A.SomeOf(get_augment_list(magnitude=9), n=2, p=1.0)]
+
+                elif auto_aug == 'augmix':
+                    LOGGER.info(f'{prefix}AugMix(width=3, depth=-1, alpha=1.)')
+                    T += [A.Lambda(image=lambda x, **kwargs: augmix_ops(x, width=3, depth=-1, alpha=1.))]
+
+                elif auto_aug == 'autoaugment':
+                    LOGGER.info(f'{prefix}AutoAugment(policy=ImageNet)')
+                    # Simplified ImageNet Policy (example subset for brevity, fully implementation is large)
+                    policy = [
+                        A.Compose([A.Posterize(num_bits=4, p=0.4), A.Rotate(limit=9, p=0.6)]),
+                        A.Compose([A.Solarize(threshold=56, p=0.6), A.AutoContrast(p=0.6)]),
+                        A.Compose([A.Equalize(p=0.8), A.Equalize(p=0.6)]),
+                        A.Compose([A.Posterize(num_bits=5, p=0.4), A.Posterize(num_bits=5, p=0.6)]),
+                        A.Compose([A.Equalize(p=0.4), A.Solarize(threshold=76, p=0.2)]),
+                        A.Compose([A.Equalize(p=0.4), A.Rotate(limit=8, p=0.8)]),
+                        A.Compose([A.Solarize(threshold=96, p=0.6), A.Equalize(p=0.6)]),
+                        A.Compose([A.Posterize(num_bits=6, p=0.8), A.Equalize(p=1.0)]),
+                        A.Compose([A.Rotate(limit=8, p=0.2), A.Solarize(threshold=56, p=0.6)]),
+                        A.Compose([A.Equalize(p=0.6), A.Posterize(num_bits=6, p=0.4)]),
+                        A.Compose([A.Rotate(limit=8, p=0.8), A.ColorJitter(brightness=0, contrast=0, saturation=0.4, hue=0, p=0.4)]),
+                        A.Compose([A.Rotate(limit=9, p=0.4), A.Equalize(p=0.6)]),
+                        A.Compose([A.Equalize(p=0.0), A.Equalize(p=0.8)]),
+                        A.Compose([A.InvertImg(p=0.6), A.Rotate(limit=8, p=0.2)]),
+                        A.Compose([A.ColorJitter(brightness=0, contrast=0, saturation=0.8, hue=0, p=0.6), A.InvertImg(p=0.0)]),
+                        A.Compose([A.Rotate(limit=8, p=0.8), A.ColorJitter(brightness=0, contrast=0, saturation=0.2, hue=0, p=0.4)]),
+                        A.Compose([A.ColorJitter(brightness=0, contrast=0, saturation=0.8, hue=0, p=0.8), A.Rotate(limit=9, p=0.2)]),
+                        A.Compose([A.Equalize(p=0.8), A.Equalize(p=0.8)]),
+                        A.Compose([A.InvertImg(p=0.6), A.Rotate(limit=8, p=0.2)]),
+                        A.Compose([A.ColorJitter(brightness=0, contrast=0, saturation=0.8, hue=0, p=0.4), A.InvertImg(p=0.0)]),
+                        A.Compose([A.Rotate(limit=8, p=0.6), A.Posterize(num_bits=5, p=0.4)]),
+                        A.Compose([A.Rotate(limit=8, p=0.4), A.Equalize(p=0.6)]),
+                        A.Compose([A.Equalize(p=0.4), A.Rotate(limit=8, p=0.2)]),
+                        A.Compose([A.Rotate(limit=8, p=0.8), A.ColorJitter(brightness=0, contrast=0, saturation=0.0, hue=0, p=0.4)]),
+                        A.Compose([A.Equalize(p=0.4), A.Rotate(limit=8, p=0.8)]),
+                    ]
+                    T += [A.OneOf(policy)]
             else:
                 if hflip > 0:
                     T += [A.HorizontalFlip(p=hflip)]
