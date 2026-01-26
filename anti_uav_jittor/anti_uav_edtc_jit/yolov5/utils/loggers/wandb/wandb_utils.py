@@ -307,7 +307,7 @@ class WandbLogger():
             return modeldir, model_artifact
         return None, None
 
-    def log_model(self, path, opt, epoch, fitness_score, best_model=False):
+    def log_model(self, path, opt, epoch, fitness_score=None, best_model=False):
         """
         Log the model checkpoint as W&B artifact
 
@@ -327,9 +327,18 @@ class WandbLogger():
                                             'project': opt.project,
                                             'total_epochs': opt.epochs,
                                             'fitness_score': fitness_score})
-        model_artifact.add_file(str(path / 'last.pt'), name='last.pt')
-        wandb.log_artifact(model_artifact,
-                           aliases=['latest', 'last', 'epoch ' + str(self.current_epoch), 'best' if best_model else ''])
+        path = Path(path)
+        if path.is_dir():
+            model_artifact.add_file(str(path / 'last.pt'), name='last.pt')
+            aliases = ['latest', 'last', 'epoch ' + str(self.current_epoch)]
+            if best_model:
+                aliases.append('best')
+        else:
+            model_artifact.add_file(str(path), name=path.name)
+            aliases = ['latest', 'stripped']
+            if best_model:
+                aliases.append('best')
+        wandb.log_artifact(model_artifact, aliases=aliases)
         LOGGER.info(f"Saving model artifact on epoch {epoch + 1}")
 
     def log_dataset_artifact(self, data_file, single_cls, project, overwrite_config=False):
