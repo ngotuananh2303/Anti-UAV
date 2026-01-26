@@ -92,6 +92,10 @@ class Resize(object):
         self.ratio_range = ratio_range
         self.keep_ratio = keep_ratio
         # TODO: refactor the override option in Resize
+        if override:
+            import warnings
+            warnings.warn("The 'override' argument in Resize is deprecated and will be removed in future versions. "
+                          "Resize now automatically detects when to override previous scales.", DeprecationWarning)
         self.override = override
         self.bbox_clip_border = bbox_clip_border
 
@@ -290,7 +294,11 @@ class Resize(object):
             else:
                 self._random_scale(results)
         else:
-            if not self.override:
+            should_override = self.override
+            if not should_override and 'scale_factor' in results and self.img_scale is not None:
+                should_override = True
+
+            if not should_override:
                 assert 'scale_factor' not in results, (
                     'scale and scale_factor cannot be both set.')
             else:
