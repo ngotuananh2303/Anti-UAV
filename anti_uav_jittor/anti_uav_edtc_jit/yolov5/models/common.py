@@ -11,6 +11,7 @@ import platform
 import warnings
 import zipfile
 from collections import OrderedDict, namedtuple
+from concurrent.futures import ThreadPoolExecutor
 from copy import copy
 from pathlib import Path
 from urllib.parse import urlparse
@@ -678,13 +679,21 @@ class AutoShape(nn.Module):
             # Pre-process
             n, ims = (len(ims), list(ims)) if isinstance(ims, (list, tuple)) else (1, [ims])  # number, list of images
             shape0, shape1, files = [], [], []  # image and inference shapes, filenames
-            for i, im in enumerate(ims):
+
+            def load_image(i, im):
                 f = f'image{i}'  # filename
                 if isinstance(im, (str, Path)):  # filename or uri
                     im, f = Image.open(requests.get(im, stream=True).raw if str(im).startswith('http') else im), im
                     im = np.asarray(exif_transpose(im))
                 elif isinstance(im, Image.Image):  # PIL Image
                     im, f = np.asarray(exif_transpose(im)), getattr(im, 'filename', f) or f
+                return i, im, f
+
+            num_threads = min(8, max(1, len(ims)))
+            with ThreadPoolExecutor(max_workers=num_threads) as executor:
+                results = list(executor.map(lambda x: load_image(*x), enumerate(ims)))
+
+            for i, im, f in results:
                 files.append(Path(f).with_suffix('.jpg').name)
                 if im.shape[0] < 5:  # image in CHW
                     im = im.transpose((1, 2, 0))  # reverse dataloader .transpose(2, 0, 1)
