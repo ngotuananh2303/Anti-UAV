@@ -46,13 +46,8 @@ def normalized_center_error(rects1, rects2):
     # TODO: in the official toolkit they filter out stuff where the size of ground truth is 0
     # let's try it...
     # not sure about it...
-    #valid_mask = (rects2 > 0).all(axis=1)
-    #errors = errors[valid_mask]
-
-    # avoid the zeros
-    index = rects2 > 0
-    idx = (np.sum(index, axis=1) == 4)
-    errors[~idx] = -1
+    valid_mask = (rects2 > 0).all(axis=1)
+    errors = errors[valid_mask]
 
     return errors
 
