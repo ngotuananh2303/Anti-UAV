@@ -7,6 +7,21 @@ import numpy as np
 import xml.etree.ElementTree as ET
 import json
 from collections import OrderedDict
+from concurrent.futures import ProcessPoolExecutor
+
+
+def _parse_xml(file_path):
+    tree = ET.parse(file_path)
+    objects = []
+    for obj in tree.findall('object'):
+        objects.append({
+            'trackid': obj.find('trackid').text,
+            'xmin': int(obj.find('bndbox/xmin').text),
+            'ymin': int(obj.find('bndbox/ymin').text),
+            'xmax': int(obj.find('bndbox/xmax').text),
+            'ymax': int(obj.find('bndbox/ymax').text)
+        })
+    return objects
 
 
 class ImageNetVID(object):
@@ -103,48 +118,44 @@ class ImageNetVID(object):
         if not os.path.isdir(cache_anno_dir):
             os.makedirs(cache_anno_dir)
 
-        for s, seq_name in enumerate(seq_names):
-            if s % 100 == 0 or s == len(seq_names) - 1:
-                print('--Caching sequence %d/%d: %s' % \
-                    (s + 1, len(seq_names), seq_name))
-            anno_files = sorted(glob.glob(os.path.join(
-                anno_dirs[s], '*.xml')))
-            objects = [ET.ElementTree(file=f).findall('object')
-                       for f in anno_files]
-            
-            # find all track ids
-            track_ids, counts = np.unique([
-                obj.find('trackid').text for group in objects
-                for obj in group], return_counts=True)
-            
-            # fetch paths and annotations for each track id
-            for t, track_id in enumerate(track_ids):
-                if counts[t] < 2:
-                    continue
-                frames = []
-                anno = []
-                for f, group in enumerate(objects):
-                    for obj in group:
-                        if not obj.find('trackid').text == track_id:
-                            continue
-                        frames.append(f)
-                        anno.append([
-                            int(obj.find('bndbox/xmin').text),
-                            int(obj.find('bndbox/ymin').text),
-                            int(obj.find('bndbox/xmax').text),
-                            int(obj.find('bndbox/ymax').text)])
-                anno = np.array(anno, dtype=int)
-                anno[:, 2:] -= anno[:, :2] - 1
+        # Use a shared executor to avoid overhead of creating new threads for each sequence
+        with ProcessPoolExecutor() as executor:
+            for s, seq_name in enumerate(seq_names):
+                if s % 100 == 0 or s == len(seq_names) - 1:
+                    print('--Caching sequence %d/%d: %s' % \
+                        (s + 1, len(seq_names), seq_name))
+                anno_files = sorted(glob.glob(os.path.join(
+                    anno_dirs[s], '*.xml')))
 
-                # store annotations
-                key = '%s.%d' % (seq_name, int(track_id))
-                cache_anno_file = os.path.join(cache_anno_dir, key + '.txt')
-                np.savetxt(cache_anno_file, anno, fmt='%d', delimiter=',')
+                objects_list = list(executor.map(_parse_xml, anno_files))
 
-                # store paths
-                seq_dict.update([(key, [
-                    seq_dirs[s], frames, cache_anno_file])])
-        
+                tracks = {}
+                for f, objects in enumerate(objects_list):
+                    for obj in objects:
+                        track_id = obj['trackid']
+                        if track_id not in tracks:
+                            tracks[track_id] = {'frames': [], 'anno': []}
+                        tracks[track_id]['frames'].append(f)
+                        tracks[track_id]['anno'].append([
+                            obj['xmin'], obj['ymin'], obj['xmax'], obj['ymax']
+                        ])
+
+                for track_id, data in tracks.items():
+                    if len(data['frames']) < 2:
+                        continue
+                    frames = data['frames']
+                    anno = np.array(data['anno'], dtype=int)
+                    anno[:, 2:] -= anno[:, :2] - 1
+
+                    # store annotations
+                    key = '%s.%d' % (seq_name, int(track_id))
+                    cache_anno_file = os.path.join(cache_anno_dir, key + '.txt')
+                    np.savetxt(cache_anno_file, anno, fmt='%d', delimiter=',')
+
+                    # store paths
+                    seq_dict.update([(key, [
+                        seq_dirs[s], frames, cache_anno_file])])
+
         # store seq_dict
         with open(cache_file, 'w') as f:
             json.dump(seq_dict, f)
