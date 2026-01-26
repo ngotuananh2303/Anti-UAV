@@ -1329,6 +1329,15 @@ class Albu(object):
         # dict to albumentations format
         results = self.mapper(results, self.keymap_to_albu)
         # TODO: add bbox_fields
+        if 'bbox_fields' in results:
+            for input_key in results['bbox_fields']:
+                albu_key = self.keymap_to_albu.get(input_key, input_key)
+                if albu_key != 'bboxes':
+                    self.aug.additional_targets[albu_key] = 'bboxes'
+                if albu_key in results and isinstance(results[albu_key],
+                                                      np.ndarray):
+                    results[albu_key] = [x for x in results[albu_key]]
+
         if 'bboxes' in results:
             # to list of boxes
             if isinstance(results['bboxes'], np.ndarray):
@@ -1349,6 +1358,15 @@ class Albu(object):
                 results['masks'] = [mask for mask in results['masks'].masks]
 
         results = self.aug(**results)
+
+        if 'bbox_fields' in results:
+            for input_key in results['bbox_fields']:
+                albu_key = self.keymap_to_albu.get(input_key, input_key)
+                if albu_key in results:
+                    if isinstance(results[albu_key], list):
+                        results[albu_key] = np.array(
+                            results[albu_key], dtype=np.float32)
+                    results[albu_key] = results[albu_key].reshape(-1, 4)
 
         if 'bboxes' in results:
             if isinstance(results['bboxes'], list):
