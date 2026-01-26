@@ -290,13 +290,14 @@ class LoadStreams:  # multiple IP or RTSP cameras
         # Read next stream frame in a daemon thread
         n = 0
         while cap.isOpened():
-            n += 1
             # _, self.imgs[index] = cap.read()
-            cap.grab()
-            if n == 4:  # read every 4th frame
-                _, self.imgs[index] = cap.retrieve()
-                n = 0
-            time.sleep(0.01)  # wait time
+            if cap.grab():
+                n += 1
+                if n == 4:  # read every 4th frame
+                    _, self.imgs[index] = cap.retrieve()
+                    n = 0
+            else:
+                time.sleep(0.01)  # wait time
 
     def __iter__(self):
         self.count = -1
