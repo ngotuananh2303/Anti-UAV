@@ -130,12 +130,14 @@ def mask_cross_entropy(pred,
         >>> assert loss.shape == (1,)
     """
     # TODO: handle these two reserved arguments
-    assert reduction == 'mean' and avg_factor is None
     num_rois = pred.size()[0]
     inds = torch.arange(0, num_rois, dtype=torch.long, device=pred.device)
     pred_slice = pred[inds, label].squeeze(1)
-    return F.binary_cross_entropy_with_logits(
-        pred_slice, target, weight=class_weight, reduction='mean')[None]
+    loss = F.binary_cross_entropy_with_logits(
+        pred_slice, target, weight=class_weight, reduction='none')
+    loss = weight_reduce_loss(
+        loss, weight=None, reduction=reduction, avg_factor=avg_factor)
+    return loss
 
 
 @LOSSES.register_module()
