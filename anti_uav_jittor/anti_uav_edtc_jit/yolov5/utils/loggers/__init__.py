@@ -292,10 +292,7 @@ class Loggers():
             self.wandb.log({"Results": [wandb.Image(str(f), caption=f.name) for f in files]})
             # Calling wandb.log. TODO: Refactor this into WandbLogger.log_model
             if not self.opt.evolve:
-                wandb.log_artifact(str(best if best.exists() else last),
-                                   type='model',
-                                   name=f'run_{self.wandb.wandb_run.id}_model',
-                                   aliases=['latest', 'best', 'stripped'])
+                self.wandb.log_model(best if best.exists() else last, self.opt, epoch, best_model=True)
             self.wandb.finish_run()
 
         if self.clearml and not self.opt.evolve:
