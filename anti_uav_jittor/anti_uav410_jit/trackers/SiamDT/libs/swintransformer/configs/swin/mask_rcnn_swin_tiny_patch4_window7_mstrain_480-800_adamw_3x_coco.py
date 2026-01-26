@@ -50,7 +50,6 @@ train_pipeline = [
                                  (672, 1333), (704, 1333), (736, 1333),
                                  (768, 1333), (800, 1333)],
                       multiscale_mode='value',
-                      override=True,
                       keep_ratio=True)
              ]
          ]),
